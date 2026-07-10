@@ -234,6 +234,27 @@ const handleSubmit = async (e: React.FormEvent) => {
         console.warn("Could not save pending profile to localStorage:", storageErr);
       }
 
+      // Determine initial Firestore role (must be 'Writer' for non-admins to satisfy security rules)
+      const isSystemAdmin = email.toLowerCase().trim() === 'ramkich4u@gmail.com';
+      const initialRole = isSystemAdmin ? 'Admin' : 'Writer';
+
+      // Create the user profile in Firestore immediately while signed in!
+      const initialProfile = {
+        uid: user.uid,
+        name: name.trim(),
+        email: email.toLowerCase().trim(),
+        department: department.trim() + (role !== 'Writer' && !isSystemAdmin ? ` (Requested: ${role})` : ''),
+        role: initialRole,
+        createdAt: new Date().toISOString()
+      };
+
+      try {
+        await setDoc(doc(db, 'users', user.uid), initialProfile);
+        console.log("Firestore profile created successfully during registration.");
+      } catch (firestoreErr: any) {
+        console.error("Failed to create Firestore profile during registration:", firestoreErr);
+      }
+
       try {
         await sendEmailVerification(user);
         addNotification(
@@ -315,12 +336,16 @@ const handleSubmit = async (e: React.FormEvent) => {
         }
       } catch { /* ignore */ }
 
+      const isSystemAdmin = email.toLowerCase().trim() === 'ramkich4u@gmail.com';
+      const finalRole = isSystemAdmin ? 'Admin' : 'Writer';
+      const finalDept = profileDept + (profileRole !== 'Writer' && !isSystemAdmin && !profileDept.includes('Requested') ? ` (Requested: ${profileRole})` : '');
+
       const fallbackProfile = {
         uid: user.uid,
         name: profileName,
         email: email,
-        department: profileDept,
-        role: profileRole,
+        department: finalDept,
+        role: finalRole,
         createdAt: new Date().toISOString(),
         emailVerified: true,
       };

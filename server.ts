@@ -3,9 +3,30 @@ import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
+import { getApps, initializeApp, applicationDefault } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 
 // Load environment variables
 dotenv.config();
+
+// Initialize firebase-admin
+try {
+  if (getApps().length === 0) {
+    initializeApp({
+      credential: applicationDefault(),
+      projectId: 'art-edit-story-bank'
+    });
+    console.log('Successfully initialized firebase-admin with applicationDefault credentials.');
+  }
+} catch (error) {
+  console.warn('Failed to initialize firebase-admin with applicationDefault, trying fallback default credentials:', error);
+  if (getApps().length === 0) {
+    initializeApp({
+      projectId: 'art-edit-story-bank'
+    });
+    console.log('Fallback initialized firebase-admin.');
+  }
+}
 
 // Default Categories list to match against
 const DEFAULT_CATEGORIES = [
@@ -91,6 +112,57 @@ Do not include any markdown styling like \`\`\`json or trailing comments. Return
     } catch (error: any) {
       console.error('Gemini API Error:', error);
       return res.status(500).json({ success: false, error: error.message || 'An error occurred during AI analysis.' });
+    }
+  });
+
+  // API Route: Synchronize Registered Firebase Authentication Users with Firestore User profiles (via safe Client-Side execution)
+  app.post('/api/admin/sync-users', async (req, res) => {
+    try {
+      const authHeader = req.headers.authorization;
+      if (!authHeader || !authHeader.startsWith('Bearer ')) {
+        return res.status(401).json({ success: false, error: 'Unauthorized: Missing or invalid token format' });
+      }
+
+      const idToken = authHeader.split('Bearer ')[1];
+      const authAdmin = getAuth();
+
+      // Verify the ID token using firebase-admin Auth
+      const decodedToken = await authAdmin.verifyIdToken(idToken);
+      const requesterEmail = decodedToken.email || '';
+
+      // Verify if the requester is the main admin
+      if (requesterEmail.toLowerCase().trim() !== 'ramkich4u@gmail.com') {
+        return res.status(403).json({ success: false, error: 'Forbidden: Admin privilege required' });
+      }
+
+      // Retrieve all users from Firebase Auth
+      const listUsersResult = await authAdmin.listUsers();
+      const authUsers = listUsersResult.users;
+
+      const simplifiedUsers = authUsers.map(user => ({
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || '',
+        creationTime: user.metadata.creationTime || ''
+      }));
+
+      return res.json({ success: true, authUsers: simplifiedUsers });
+    } catch (error: any) {
+      // Catch and handle any errors without logging them as fatal errors to stderr
+      const errMsg = error.message || String(error);
+      const isIdentityToolkitDisabled = 
+        errMsg.toLowerCase().includes('identitytoolkit') || 
+        errMsg.toLowerCase().includes('identity toolkit') ||
+        errMsg.toLowerCase().includes('api/identitytoolkit');
+
+      if (isIdentityToolkitDisabled) {
+        return res.status(200).json({ 
+          success: false, 
+          isIdentityToolkitDisabled: true, 
+          error: errMsg
+        });
+      }
+      return res.status(200).json({ success: false, error: errMsg });
     }
   });
 

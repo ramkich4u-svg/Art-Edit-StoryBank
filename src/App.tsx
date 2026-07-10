@@ -443,7 +443,8 @@ export default function App() {
                   name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Writer',
                   email: firebaseUser.email || '',
                   department: 'Editorial Desk',
-                  role: firebaseUser.email === 'ramkich4u@gmail.com' ? 'Admin' : 'Writer'
+                  role: (firebaseUser.email === 'ramkich4u@gmail.com' ? 'Admin' : 'Writer'),
+                  createdAt: new Date().toISOString()
                 };
                 setDoc(docRef, fallbackProfile).then(() => {
                   setUser(fallbackProfile);
@@ -454,9 +455,6 @@ export default function App() {
             });
           }
         }).catch((err: any) => {
-          if (err.message?.toLowerCase().includes('permission') || err.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.GET, `users/${firebaseUser.uid}`);
-          }
           const isOfflineErr = err?.message?.toLowerCase().includes('offline') || err?.message?.toLowerCase().includes('failed-precondition') || err?.message?.toLowerCase().includes('permission-denied');
           if (isOfflineErr) {
             console.warn('User profile query fetch offline or deferred:', err.message || err);
@@ -475,7 +473,8 @@ export default function App() {
                 name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Writer',
                 email: firebaseUser.email || '',
                 department: 'Editorial Desk',
-                role: firebaseUser.email === 'ramkich4u@gmail.com' ? 'Admin' : 'Writer'
+                role: (firebaseUser.email === 'ramkich4u@gmail.com' ? 'Admin' : 'Writer'),
+                createdAt: new Date().toISOString()
               };
               setDoc(docRef, fallbackProfile).then(() => {
                 setUser(fallbackProfile);
@@ -559,9 +558,6 @@ export default function App() {
         ];
         setStories(defaultSamples);
       }
-      if (err.message?.toLowerCase().includes('permission') || err.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.GET, 'stories');
-      }
     });
 
     // B. Sync Categories
@@ -593,9 +589,6 @@ export default function App() {
       } else {
         setCategories(DEFAULT_CATEGORIES.map((cat, index) => ({ id: `local-cat-${index}`, name: cat, isDefault: true })));
       }
-      if (err.message?.toLowerCase().includes('permission') || err.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.GET, 'categories');
-      }
     });
 
     // B.2 Sync Centers
@@ -622,9 +615,6 @@ export default function App() {
       } else {
         setCenters(DEFAULT_CENTERS.map((center, index) => ({ id: `local-center-${index}`, name: center, isDefault: true })));
       }
-      if (err.message?.toLowerCase().includes('permission') || err.code === 'permission-denied') {
-        handleFirestoreError(err, OperationType.GET, 'centers');
-      }
     });
 
     // C. Sync Users list (Roster for Admins)
@@ -632,18 +622,38 @@ export default function App() {
     if (user.role === 'Admin') {
       unsubUsers = onSnapshot(collection(db, 'users'), (snapshot) => {
         const items: UserProfile[] = [];
+        const seenEmails = new Set<string>();
         snapshot.forEach((doc) => {
-          items.push(doc.data() as UserProfile);
+          const data = doc.data() as UserProfile;
+          const emailLower = (data.email || '').toLowerCase().trim();
+          if (emailLower && !seenEmails.has(emailLower)) {
+            seenEmails.add(emailLower);
+            items.push({
+              ...data,
+              uid: data.uid || doc.id
+            });
+          }
         });
         setUsers(items);
       }, (err) => {
-        if (err.message?.toLowerCase().includes('permission') || err.code === 'permission-denied') {
-          handleFirestoreError(err, OperationType.GET, 'users');
-        }
         console.warn('Syncing users offline or deferred:', err.message || err);
         const localUsers = localStorage.getItem('sandbox_users');
         if (localUsers) {
-          setUsers(JSON.parse(localUsers));
+          try {
+            const parsed: UserProfile[] = JSON.parse(localUsers);
+            const unique: UserProfile[] = [];
+            const seen = new Set<string>();
+            parsed.forEach(u => {
+              const emailLower = (u.email || '').toLowerCase().trim();
+              if (emailLower && !seen.has(emailLower)) {
+                seen.add(emailLower);
+                unique.push(u);
+              }
+            });
+            setUsers(unique);
+          } catch (jsonErr) {
+            setUsers([user]);
+          }
         } else {
           setUsers([user]);
         }
@@ -755,9 +765,6 @@ export default function App() {
           }
         }
       } catch (err: any) {
-        if (err.message?.toLowerCase().includes('permission') || err.code === 'permission-denied') {
-          handleFirestoreError(err, OperationType.WRITE, 'seeding');
-        }
         console.warn('Database seeding skipped or offline:', err);
       }
     };
@@ -1019,6 +1026,13 @@ export default function App() {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailVal || !emailRegex.test(emailVal)) {
       addNotification('Cannot add user: A valid email address is required.', 'error');
+      return;
+    }
+
+    const emailLower = emailVal.toLowerCase().trim();
+    const isDup = users.some(u => (u.email || '').toLowerCase().trim() === emailLower);
+    if (isDup) {
+      addNotification(`Cannot add user: A user with email ${emailVal} already exists in the roster.`, 'error');
       return;
     }
 

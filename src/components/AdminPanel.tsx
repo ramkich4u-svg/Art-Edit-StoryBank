@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Shield, 
   Users, 
@@ -15,6 +15,8 @@ import {
   RefreshCw 
 } from 'lucide-react';
 import { Story, UserProfile, UserRole } from '../types';
+import { auth, db } from '../firebase';
+import { doc, setDoc } from 'firebase/firestore';
 
 interface AdminPanelProps {
   stories: Story[];
@@ -48,6 +50,118 @@ export function AdminPanel({
   onRemoveUser
 }: AdminPanelProps) {
   const [subTab, setSubTab] = useState<AdminSubTab>('stories');
+
+  // Syncing Firebase Auth users state
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [isIdentityToolkitDisabled, setIsIdentityToolkitDisabled] = useState(false);
+
+  const handleSyncFirebaseUsers = async (quiet = false) => {
+    if (localStorage.getItem('storybank_sandbox_mode') === 'true') {
+      if (!quiet) {
+        addNotification("User roster synchronization is not available in Sandbox Mode.", "info");
+      }
+      return;
+    }
+
+    setIsSyncing(true);
+    try {
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        if (!quiet) {
+          addNotification("You must be logged in to sync users.", "error");
+        }
+        setIsSyncing(false);
+        return;
+      }
+
+      const idToken = await currentUser.getIdToken(true);
+      const response = await fetch('/api/admin/sync-users', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${idToken}`
+        }
+      });
+
+      const data = await response.json();
+      if (response.ok && data.success) {
+        const authUsers = data.authUsers || [];
+        let syncedCount = 0;
+
+        for (const authUser of authUsers) {
+          if (!authUser.email) continue;
+
+          // Check if this user exists in the local 'users' state list
+          const exists = users.some(
+            (u) => 
+              u.uid === authUser.uid || 
+              u.email.toLowerCase().trim() === authUser.email.toLowerCase().trim()
+          );
+
+          if (!exists) {
+            const emailLower = authUser.email.toLowerCase().trim();
+            const isSystemAdmin = emailLower === 'ramkich4u@gmail.com';
+            const initialRole = isSystemAdmin ? 'Admin' : 'Writer';
+
+            const userProfile: UserProfile = {
+              uid: authUser.uid,
+              name: authUser.displayName || authUser.email.split('@')[0] || 'Writer',
+              email: emailLower,
+              department: 'Editorial Desk',
+              role: initialRole,
+              createdAt: authUser.creationTime || new Date().toISOString()
+            };
+
+            try {
+              // Direct client-side write to Firestore (completely avoids server-side gRPC errors)
+              await setDoc(doc(db, 'users', authUser.uid), userProfile);
+              syncedCount++;
+            } catch (writeErr) {
+              console.warn("Could not create Firestore user profile for", emailLower, writeErr);
+            }
+          }
+        }
+
+        if (syncedCount > 0) {
+          addNotification(`Successfully synchronized ${syncedCount} new registered user(s) from Firebase!`, 'success');
+        } else if (!quiet) {
+          addNotification(`Roster is already up to date with Firebase Auth (Total: ${authUsers.length} user(s)).`, 'info');
+        }
+        setIsIdentityToolkitDisabled(false);
+      } else {
+        if (data && data.isIdentityToolkitDisabled) {
+          setIsIdentityToolkitDisabled(true);
+          if (!quiet) {
+            addNotification('Identity Toolkit API is disabled in the GCP project. Registered users sync is limited.', 'warning');
+          }
+        } else if (!quiet) {
+          addNotification(data?.error || 'Failed to sync users with Firebase.', 'error');
+        }
+      }
+    } catch (err: any) {
+      console.error("Error syncing users:", err);
+      const isItk = err.message?.toLowerCase().includes('identitytoolkit') || err.message?.toLowerCase().includes('identity toolkit');
+      if (isItk) {
+        setIsIdentityToolkitDisabled(true);
+      }
+      if (!quiet) {
+        if (isItk) {
+          addNotification('Identity Toolkit API is disabled in the GCP project. Registered users sync is limited.', 'warning');
+        } else {
+          addNotification(err.message || 'Error occurred while syncing with Firebase.', 'error');
+        }
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Auto-sync once when opening the users tab
+  useEffect(() => {
+    if (subTab === 'users') {
+      handleSyncFirebaseUsers(true);
+    }
+  }, [subTab]);
 
   // Search/Filters in Admin panel
   const [storySearch, setStorySearch] = useState('');
@@ -146,6 +260,13 @@ export function AdminPanel({
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(emailVal)) {
       addNotification('Please enter a valid email address.', 'error');
+      return;
+    }
+
+    const emailLower = emailVal.toLowerCase().trim();
+    const isDup = users.some(u => (u.email || '').toLowerCase().trim() === emailLower);
+    if (isDup) {
+      addNotification(`A user with email ${emailVal} is already registered. Duplicate emails are not allowed.`, 'error');
       return;
     }
 
@@ -368,6 +489,19 @@ export function AdminPanel({
                 className="px-4 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#2A7DE1]/20 focus:border-[#2A7DE1] text-slate-800 w-full md:w-72 bg-white shadow-sm"
               />
               <button
+                onClick={() => handleSyncFirebaseUsers(false)}
+                disabled={isSyncing}
+                className={`px-4 py-2 rounded-lg text-xs font-bold shadow-sm transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  isSyncing 
+                    ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed' 
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+                title="Fetch and synchronize registered users from Firebase Authentication"
+              >
+                <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                {isSyncing ? 'Syncing...' : 'Sync Firebase'}
+              </button>
+              <button
                 onClick={() => setIsAddingUser(!isAddingUser)}
                 className="px-4 py-2 bg-[#0F4C81] hover:bg-[#0F4C81]/90 text-white rounded-lg text-xs font-bold shadow-sm transition-all whitespace-nowrap"
               >
@@ -375,6 +509,45 @@ export function AdminPanel({
               </button>
             </div>
           </div>
+          
+          {isIdentityToolkitDisabled && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 space-y-2 animate-fade-in">
+              <div className="flex items-center gap-2 font-bold">
+                <Key className="h-4 w-4 text-amber-600 flex-shrink-0" />
+                <span>Google Cloud Identity Toolkit API Status Check</span>
+              </div>
+              <p className="leading-relaxed">
+                To automatically synchronize all registered users from Firebase Authentication to the Staff Directory, you can enable the Identity Toolkit API in your Google Cloud Console. 
+                Don't worry! New staff members can still register and log in normally, and they will be auto-saved to the directory. You can also manually add profiles using the <strong className="font-bold text-amber-900">+ Add Staff</strong> tool.
+              </p>
+              <p className="font-semibold text-amber-900 bg-amber-100/60 p-2 rounded border border-amber-200/50">
+                ⚠️ <strong>API Propagation Delay:</strong> If you just enabled the API, Google Cloud usually takes <strong>2 to 5 minutes</strong> to activate it globally. If you still see this message, please wait a minute or two and click <strong>Retry Sync</strong> again!
+              </p>
+              <div className="flex gap-4 pt-1 font-semibold">
+                <a 
+                  href="https://console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=297186752560" 
+                  target="_blank" 
+                  rel="noopener noreferrer"
+                  className="text-amber-900 hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  Enable Identity Toolkit API →
+                </a>
+                <button 
+                  onClick={() => handleSyncFirebaseUsers(false)}
+                  disabled={isSyncing}
+                  className="text-amber-700 hover:text-amber-900 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {isSyncing ? 'Syncing...' : 'Retry Sync'}
+                </button>
+                <button 
+                  onClick={() => setIsIdentityToolkitDisabled(false)}
+                  className="text-amber-600 hover:text-amber-800 cursor-pointer font-bold"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
           
           {isAddingUser && (
             <form onSubmit={handleAddSubmit} className="bg-slate-50 p-4 rounded-lg border border-slate-200 flex flex-wrap gap-4 items-end animate-fade-in">
@@ -417,9 +590,23 @@ export function AdminPanel({
                 </tr>
               </thead>
               <tbody>
-                {filteredUsers.length === 0 ? (
+                {users.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-slate-400 font-medium">
+                    <td colSpan={6} className="py-8 px-4 text-center">
+                      <div className="max-w-md mx-auto space-y-2">
+                        <p className="text-slate-600 font-bold text-sm">Roster Directory is Empty</p>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          Registered Firebase users will automatically appear in this list once they verify their email and log in for the first time.
+                        </p>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          To add existing registered users immediately, click the <strong className="text-blue-600 font-semibold">+ Add Staff</strong> button above, fill in their profile details (such as Name, Email, Department, and Role), and click <strong className="text-emerald-600 font-semibold">Save User</strong> to add them to the directory database.
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-slate-400 font-medium">
                       No staff members match search filters.
                     </td>
                   </tr>

@@ -39,7 +39,7 @@ export function Sidebar({
     ] : []),
     { id: 'library', name: 'Story Library', icon: Library },
     ...(!isAdmin ? [
-      { id: 'my-stories', name: 'My Stories', icon: UserSquare2 },
+      { id: 'my-stories', name: user?.role === 'Editor' ? 'Staff Stories' : 'My Stories', icon: UserSquare2 },
     ] : []),
     { id: 'profile', name: 'Profile', icon: User },
   ];

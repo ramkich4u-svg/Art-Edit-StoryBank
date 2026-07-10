@@ -29,11 +29,16 @@ export function MyStoriesView({
   addNotification
 }: MyStoriesViewProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const isEditorOrAdmin = user?.role === 'Editor' || user?.role === 'Admin';
+  const [filterScope, setFilterScope] = useState<'all' | 'mine'>(isEditorOrAdmin ? 'all' : 'mine');
 
-  // Filter only my stories
+  // Filter based on selected scope
   const myStories = useMemo(() => {
+    if (filterScope === 'all') {
+      return stories;
+    }
     return stories.filter(s => s.authorId === user?.uid);
-  }, [stories, user]);
+  }, [stories, user, filterScope]);
 
   // Filter list by simple query
   const filteredMyStories = useMemo(() => {
@@ -99,9 +104,43 @@ export function MyStoriesView({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div>
-        <h2 className="text-2xl font-extrabold text-slate-900 font-sans tracking-tight">My Contributions</h2>
-        <p className="text-sm text-slate-500 mt-1">Manage and audit feature stories uploaded under your profile.</p>
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-extrabold text-slate-900 font-sans tracking-tight">
+            {isEditorOrAdmin ? 'Editorial Workspace' : 'My Contributions'}
+          </h2>
+          <p className="text-sm text-slate-500 mt-1">
+            {isEditorOrAdmin 
+              ? 'Manage, audit, and edit feature stories uploaded by all writers across the editorial desk.' 
+              : 'Manage and audit feature stories uploaded under your profile.'}
+          </p>
+        </div>
+
+        {/* Scope Selector for Editors/Admins */}
+        {isEditorOrAdmin && (
+          <div className="flex bg-slate-100 p-1 rounded-lg w-fit self-start md:self-center border border-slate-200">
+            <button
+              onClick={() => setFilterScope('all')}
+              className={`px-4 py-1.5 rounded-md text-xs font-bold transition-all ${
+                filterScope === 'all'
+                  ? 'bg-white text-[#0F4C81] shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              All Writers' Stories
+            </button>
+            <button
+              onClick={() => setFilterScope('mine')}
+              className={`px-4 py-1.5 rounded-md text-xs font-bold transition-all ${
+                filterScope === 'mine'
+                  ? 'bg-white text-[#0F4C81] shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              My Contributions Only
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sub-search */}
@@ -109,7 +148,7 @@ export function MyStoriesView({
         <div className="relative flex-grow">
           <input
             type="text"
-            placeholder="Search my stories by Title, Theme, or Category..."
+            placeholder={isEditorOrAdmin && filterScope === 'all' ? "Search all writers' stories by Title, Theme, or Category..." : "Search my stories by Title, Theme, or Category..."}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#2A7DE1]/20 focus:border-[#2A7DE1] text-sm bg-white text-slate-800 shadow-sm"
@@ -125,7 +164,7 @@ export function MyStoriesView({
           <h4 className="text-lg font-bold text-slate-800 mt-4">No stories found</h4>
           <p className="text-sm text-slate-500 mt-1 max-w-sm mx-auto">
             {myStories.length === 0 
-              ? "You haven't uploaded any stories yet. Switch to 'Upload Story' tab to contribute!" 
+              ? (isEditorOrAdmin && filterScope === 'all' ? "No stories have been contributed to the platform yet." : "You haven't uploaded any stories yet. Switch to 'Upload Story' tab to contribute!") 
               : "No matches for your current search filter."}
           </p>
         </div>
@@ -175,14 +214,16 @@ export function MyStoriesView({
 
               {/* Upload Date block */}
               <div className="px-5 pb-4 text-[11px] text-slate-400 flex justify-between items-center border-t border-slate-100 pt-3">
-                <div className="flex flex-col">
-                  <span className="font-semibold text-slate-500">My Upload</span>
+                <div className="flex flex-col min-w-0 flex-1 mr-2">
+                  <span className="font-semibold text-slate-500 truncate" title={story.authorId === user?.uid ? 'My Upload' : `By ${story.authorName || 'Staff'}`}>
+                    {story.authorId === user?.uid ? 'My Upload' : `By ${story.authorName || 'Staff'}`}
+                  </span>
                   <span className="text-[10px] text-[#0F4C81] font-bold flex items-center gap-1 mt-0.5">
                     <FileText className="h-3 w-3 text-[#0F4C81]/70" />
                     {story.content ? story.content.trim().split(/\s+/).filter(Boolean).length : 0} words
                   </span>
                 </div>
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1 shrink-0">
                   <Calendar className="h-3.5 w-3.5" />
                   {new Date(story.uploadDate).toLocaleDateString()}
                 </span>
