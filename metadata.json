@@ -1,0 +1,8 @@
+{
+  "name": "New: Art \u0026 Edit Story Bank",
+  "description": "A modern corporate story bank and repository with AI-powered analytics, summaries, and smart metadata generation for editorial teams.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

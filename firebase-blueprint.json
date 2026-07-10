@@ -1,0 +1,88 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with role-based access level",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "department": { "type": "string" },
+        "role": { "type": "string" },
+        "profilePhoto": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["uid", "name", "email", "department", "role"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "An editorial story containing article body, files, metadata, and status",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "theme": { "type": "string" },
+        "category": { "type": "string" },
+        "centerName": { "type": "string" },
+        "keywords": { "type": "array" },
+        "description": { "type": "string" },
+        "content": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "department": { "type": "string" },
+        "uploadDate": { "type": "string" },
+        "publicationDate": { "type": "string" },
+        "status": { "type": "string" },
+        "wordFileUrl": { "type": "string" },
+        "wordFileName": { "type": "string" },
+        "pdfUrl": { "type": "string" },
+        "pdfFileName": { "type": "string" },
+        "images": { "type": "array" },
+        "lastModified": { "type": "string" },
+        "editedBy": { "type": "string" },
+        "editedOn": { "type": "string" },
+        "intro": { "type": "string" },
+        "blurb": { "type": "string" }
+      },
+      "required": ["title", "theme", "category", "keywords", "description", "content", "authorId", "authorName", "department", "uploadDate", "publicationDate", "status", "lastModified"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Editorial category taxonomy classification",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "isDefault": { "type": "boolean" }
+      },
+      "required": ["name", "isDefault"]
+    },
+    "Center": {
+      "title": "Center",
+      "description": "Editorial center/publication location name",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "isDefault": { "type": "boolean" }
+      },
+      "required": ["name", "isDefault"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Roster of verified workspace accounts indexed by Auth UID"
+    },
+    "stories/{storyId}": {
+      "schema": "Story",
+      "description": "Editorial articles and metadata bank"
+    },
+    "categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Customizable categorization tags"
+    },
+    "centers/{centerId}": {
+      "schema": "Center",
+      "description": "Customizable center/publication locations"
+    }
+  }
+}

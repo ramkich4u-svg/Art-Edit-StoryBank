@@ -1,0 +1,163 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- REUSABLE SECURITY PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'ramkich4u@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Admin')
+      );
+    }
+
+    function isEditor() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Editor'
+      );
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUser(data, isCreate) {
+      return (!isCreate || (data.keys().hasAll(['uid', 'name', 'email', 'department', 'role']) && data.keys().size() >= 5 && data.keys().size() <= 7)) &&
+             (!data.keys().hasAny(['uid']) || (data.uid is string && data.uid.size() <= 128)) &&
+             (!data.keys().hasAny(['name']) || (data.name is string && data.name.size() <= 128)) &&
+             (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 256)) &&
+             (!data.keys().hasAny(['department']) || (data.department is string && data.department.size() <= 128)) &&
+             (!data.keys().hasAny(['role']) || (data.role is string && (data.role == 'Admin' || data.role == 'Editor' || data.role == 'Writer'))) &&
+             (!data.keys().hasAny(['profilePhoto']) || (data.profilePhoto is string && data.profilePhoto.size() <= 1048576)) &&
+             (!data.keys().hasAny(['createdAt']) || (data.createdAt is string && data.createdAt.size() <= 128));
+    }
+
+    function isValidStory(data, isCreate) {
+      return (!isCreate || (data.keys().hasAll(['title', 'theme', 'category', 'keywords', 'description', 'content', 'authorId', 'authorName', 'department', 'uploadDate', 'publicationDate', 'status', 'lastModified']) && data.keys().size() >= 13)) &&
+             (!data.keys().hasAny(['title']) || (data.title is string && data.title.size() <= 256)) &&
+             (!data.keys().hasAny(['theme']) || (data.theme is string && data.theme.size() <= 256)) &&
+             (!data.keys().hasAny(['category']) || (data.category is string && data.category.size() <= 128)) &&
+             (!data.keys().hasAny(['centerName']) || (data.centerName is string && data.centerName.size() <= 128)) &&
+             (!data.keys().hasAny(['keywords']) || (data.keywords is list && data.keywords.size() <= 20 && (data.keywords.size() == 0 || data.keywords[0] is string))) &&
+             (!data.keys().hasAny(['description']) || (data.description is string && data.description.size() <= 1000)) &&
+             (!data.keys().hasAny(['content']) || (data.content is string && data.content.size() <= 1048576)) &&
+             (!data.keys().hasAny(['authorId']) || (data.authorId is string && data.authorId.size() <= 128)) &&
+             (!data.keys().hasAny(['authorName']) || (data.authorName is string && data.authorName.size() <= 128)) &&
+             (!data.keys().hasAny(['department']) || (data.department is string && data.department.size() <= 128)) &&
+             (!data.keys().hasAny(['uploadDate']) || (data.uploadDate is string && data.uploadDate.size() <= 128)) &&
+             (!data.keys().hasAny(['publicationDate']) || (data.publicationDate is string && data.publicationDate.size() <= 128)) &&
+             (!data.keys().hasAny(['status']) || (data.status is string && (data.status == 'Draft' || data.status == 'Published' || data.status == 'Archived'))) &&
+             (!data.keys().hasAny(['wordFileUrl']) || (data.wordFileUrl is string && data.wordFileUrl.size() <= 2048)) &&
+             (!data.keys().hasAny(['wordFileName']) || (data.wordFileName is string && data.wordFileName.size() <= 256)) &&
+             (!data.keys().hasAny(['pdfUrl']) || (data.pdfUrl is string && data.pdfUrl.size() <= 2048)) &&
+             (!data.keys().hasAny(['pdfFileName']) || (data.pdfFileName is string && data.pdfFileName.size() <= 256)) &&
+             (!data.keys().hasAny(['images']) || (data.images is list && data.images.size() <= 10 && (data.images.size() == 0 || data.images[0] is string))) &&
+             (!data.keys().hasAny(['lastModified']) || (data.lastModified is string && data.lastModified.size() <= 128)) &&
+             (!data.keys().hasAny(['editedBy']) || (data.editedBy is string && data.editedBy.size() <= 128)) &&
+             (!data.keys().hasAny(['editedOn']) || (data.editedOn is string && data.editedOn.size() <= 128)) &&
+             (!data.keys().hasAny(['intro']) || (data.intro is string && data.intro.size() <= 5000)) &&
+             (!data.keys().hasAny(['blurb']) || (data.blurb is string && data.blurb.size() <= 5000));
+    }
+
+    function isValidCategory(data, isCreate) {
+      return (!isCreate || (data.keys().hasAll(['name', 'isDefault']) && data.keys().size() == 2)) &&
+             (!data.keys().hasAny(['name']) || (data.name is string && data.name.size() <= 128)) &&
+             (!data.keys().hasAny(['isDefault']) || (data.isDefault is bool));
+    }
+
+    function isValidCenter(data, isCreate) {
+      return (!isCreate || (data.keys().hasAll(['name', 'isDefault']) && data.keys().size() == 2)) &&
+             (!data.keys().hasAny(['name']) || (data.name is string && data.name.size() <= 128)) &&
+             (!data.keys().hasAny(['isDefault']) || (data.isDefault is bool));
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Users collection
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        isAdmin() || (
+          request.auth.uid == userId &&
+          isValidUser(incoming(), true) &&
+          incoming().role == 'Writer'
+        )
+      );
+      allow update: if isSignedIn() &&
+        isValidUser(incoming(), false) && (
+          isAdmin() || (
+            request.auth.uid == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['profilePhoto'])
+          )
+        );
+      allow delete: if isAdmin();
+    }
+
+    // 2. Stories collection
+    match /stories/{storyId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        isValidId(storyId) &&
+        isValidStory(incoming(), true) &&
+        incoming().authorId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(storyId) &&
+        isValidStory(incoming(), false) && (
+          isAdmin() || isEditor() || (
+            resource.data.authorId == request.auth.uid && (
+              // Action 1: Standard Owner Edit
+              (
+                incoming().authorId == existing().authorId &&
+                incoming().authorName == existing().authorName &&
+                incoming().uploadDate == existing().uploadDate &&
+                incoming().diff(existing()).affectedKeys().hasAny(['title', 'theme', 'category', 'centerName', 'keywords', 'description', 'content', 'status', 'lastModified', 'wordFileUrl', 'wordFileName', 'pdfUrl', 'pdfFileName', 'images', 'intro', 'blurb'])
+              ) ||
+              // Action 2: Owner status/modified info toggling
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastModified'])
+              )
+            )
+          )
+        );
+      allow delete: if isSignedIn() &&
+        isValidId(storyId) && (
+          isAdmin() || isEditor() || resource.data.authorId == request.auth.uid
+        );
+    }
+
+    // 3. Categories collection
+    match /categories/{categoryId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming(), true);
+      allow update: if isAdmin() && isValidId(categoryId) && isValidCategory(incoming(), false);
+      allow delete: if isAdmin();
+    }
+
+    // 4. Centers collection
+    match /centers/{centerId} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() && isValidId(centerId) && isValidCenter(incoming(), true);
+      allow update: if isAdmin() && isValidId(centerId) && isValidCenter(incoming(), false);
+      allow delete: if isAdmin();
+    }
+  }
+}
